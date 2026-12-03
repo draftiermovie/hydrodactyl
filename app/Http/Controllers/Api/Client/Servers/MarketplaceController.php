@@ -171,7 +171,7 @@ class MarketplaceController extends ClientApiController
      */
     public function searchPacks(SearchMarketplaceRequest $request): JsonResponse
     {
-        $sourceKey = $request->input('source') ?? 'modrinth';
+        $sourceKey = $request->input('source') ?: 'modrinth';
 
         $filters = [
             'query' => $request->input('query'),
@@ -201,7 +201,7 @@ class MarketplaceController extends ClientApiController
      */
     public function projectPacks(GetProjectRequest $request): JsonResponse
     {
-        $sourceKey = $request->input('source') ?? 'modrinth';
+        $sourceKey = $request->input('source') ?: 'modrinth';
         $projectId = $request->input('project_id');
 
         return $this->guard(function () use ($sourceKey, $projectId, $request): JsonResponse {
@@ -226,7 +226,7 @@ class MarketplaceController extends ClientApiController
      */
     public function resolvePack(ResolveInstallRequest $request): JsonResponse
     {
-        $sourceKey = $request->input('source') ?? 'modrinth';
+        $sourceKey = $request->input('source') ?: 'modrinth';
         $projectId = $request->input('project_id');
         $versionId = $request->input('version_id');
 
