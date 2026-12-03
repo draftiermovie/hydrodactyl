@@ -3,11 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { httpErrorToHuman } from '@/api/http';
 import type { GameVersions, MarketplaceProject } from '@/api/server/marketplace';
-import {
-    getMarketplaceGameVersions,
-    getMarketplaceLoaders,
-    searchMarketplacePacks,
-} from '@/api/server/marketplace';
+import { getMarketplaceGameVersions, getMarketplaceLoaders, searchMarketplacePacks } from '@/api/server/marketplace';
 import Dropdown from '@/components/elements/Dropdown';
 import { MainPageHeader } from '@/components/elements/MainPageHeader';
 import ServerContentBlock from '@/components/elements/ServerContentBlock';
@@ -45,6 +41,7 @@ const ModpackInstallerContainer = () => {
     const { t } = useTranslation();
     const uuid = ServerContext.useStoreState((state) => state.server.data?.uuid);
     const eggFeatures = ServerContext.useStoreState((state) => state.server.data?.eggFeatures ?? []);
+    const variables = ServerContext.useStoreState((state) => state.server.data?.variables ?? []);
 
     const [query, setQuery] = useState('');
     const [loader, setLoader] = useState<string | null>(null);
@@ -70,19 +67,61 @@ const ModpackInstallerContainer = () => {
             .catch(() => setKnownLoaders([]));
     }, [uuid]);
 
+    // Match the game-version filter to what the server actually runs (read from
+    // the egg's version variable). Modrinth lists its newest tag first, which is
+    // usually a snapshot that almost no modpack targets, so when the egg doesn't
+    // say, fall back to the latest full release rather than the first tag.
+    const findDefaultVersion = useCallback(
+        (versions: GameVersions): { version: string | null; type: string } | null => {
+            const candidates = new Set(
+                loadersFor(eggFeatures, 'mod', knownLoaders).map((l) => `${l.toUpperCase()}_VERSION`),
+            );
+            for (const v of ['MINECRAFT_VERSION', 'VANILLA_VERSION', 'MC_VERSION']) {
+                candidates.add(v);
+            }
+
+            for (const candidate of candidates) {
+                const eggVar = variables.find((v) => v.envVariable === candidate);
+                if (!eggVar) continue;
+                const raw = eggVar.serverValue || eggVar.defaultValue || '';
+                if (raw === 'latest') break;
+                for (const [type, list] of Object.entries(versions)) {
+                    if (list.includes(raw)) {
+                        return { version: raw, type };
+                    }
+                }
+            }
+
+            const releases = versions.release;
+            if (releases && releases.length > 0) {
+                return { version: releases[0] ?? null, type: 'release' };
+            }
+
+            const first = Object.keys(versions)[0];
+            return first ? { version: versions[first]?.[0] ?? null, type: first } : null;
+        },
+        [variables, eggFeatures, knownLoaders],
+    );
+
     useEffect(() => {
         if (!uuid) return;
         getMarketplaceGameVersions(uuid)
-            .then((versions) => {
-                setGameVersions(versions);
-                const types = Object.keys(versions);
-                if (types.length > 0) {
-                    setReleaseType(types[0]);
-                    setGameVersion(versions[types[0]][0] ?? null);
-                }
-            })
+            .then(setGameVersions)
             .catch(() => setGameVersions({}));
     }, [uuid]);
+
+    // Apply the default once, when the version list first arrives, so later
+    // store updates never clobber a version the user picked by hand.
+    const defaultApplied = useRef(false);
+    useEffect(() => {
+        if (defaultApplied.current) return;
+        const picked = findDefaultVersion(gameVersions);
+        if (picked) {
+            defaultApplied.current = true;
+            setReleaseType(picked.type);
+            setGameVersion(picked.version);
+        }
+    }, [gameVersions, findDefaultVersion]);
 
     // Default the loader filter to the first mod loader the egg advertises.
     useEffect(() => {
@@ -144,12 +183,9 @@ const ModpackInstallerContainer = () => {
             .finally(() => setLoadingMore(false));
     }, [uuid, loadingMore, hasMore, results, query, loader, gameVersion, t]);
 
-    const onInstalled = useCallback(
-        (project: MarketplaceProject) => {
-            setInstalled((prev) => new Set(prev).add(`${project.source}:${project.id}`));
-        },
-        [],
-    );
+    const onInstalled = useCallback((project: MarketplaceProject) => {
+        setInstalled((prev) => new Set(prev).add(`${project.source}:${project.id}`));
+    }, []);
 
     const modLoaders = loadersFor(eggFeatures, 'mod', knownLoaders);
 
