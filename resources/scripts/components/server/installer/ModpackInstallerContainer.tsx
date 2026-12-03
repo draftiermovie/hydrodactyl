@@ -1,5 +1,5 @@
 import { Magnifier } from '@gravity-ui/icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { httpErrorToHuman } from '@/api/http';
 import type { GameVersions, MarketplaceProject } from '@/api/server/marketplace';
@@ -14,6 +14,7 @@ import { useTranslation } from '@/i18n/I18nProvider';
 import type { TranslationKey } from '@/i18n/types';
 import { ServerContext } from '@/state/server';
 import { loadersFor } from './eggFeatures';
+import { type InstalledPack, readInstalledPacks } from './installedState';
 import ModpackCard from './ModpackCard';
 import ModpackVersionPicker from './ModpackVersionPicker';
 
@@ -51,7 +52,7 @@ const ModpackInstallerContainer = () => {
     const [hasMore, setHasMore] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [picker, setPicker] = useState<PickerCtx | null>(null);
-    const [installed, setInstalled] = useState<Set<string>>(new Set());
+    const [installedPacks, setInstalledPacks] = useState<InstalledPack[]>([]);
 
     const [knownLoaders, setKnownLoaders] = useState<string[]>([]);
     const [gameVersions, setGameVersions] = useState<GameVersions>({});
@@ -199,9 +200,20 @@ const ModpackInstallerContainer = () => {
             .finally(() => setLoadingMore(false));
     }, [uuid, loadingMore, hasMore, query, loader, gameVersion, t]);
 
-    const onInstalled = useCallback((project: MarketplaceProject) => {
-        setInstalled((prev) => new Set(prev).add(`${project.source}:${project.id}`));
-    }, []);
+    // Install records live in the panel database, so the "Installed" state
+    // survives reloads (and drops once the archive is deleted from modpacks/).
+    const refreshInstalled = useCallback(() => {
+        if (!uuid) return;
+        readInstalledPacks(uuid)
+            .then(setInstalledPacks)
+            .catch(() => setInstalledPacks([]));
+    }, [uuid]);
+
+    useEffect(() => {
+        refreshInstalled();
+    }, [refreshInstalled]);
+
+    const installed = useMemo(() => new Set(installedPacks.map((p) => `${p.source}:${p.projectId}`)), [installedPacks]);
 
     const modLoaders = loadersFor(eggFeatures, 'mod', knownLoaders);
 
@@ -310,9 +322,7 @@ const ModpackInstallerContainer = () => {
                 loader={loader}
                 gameVersion={gameVersion}
                 project={picker?.project ?? null}
-                onInstalled={() => {
-                    if (picker) onInstalled(picker.project);
-                }}
+                onInstalled={refreshInstalled}
             />
         </ServerContentBlock>
     );

@@ -16,6 +16,7 @@ import { useTranslation } from '@/i18n/I18nProvider';
 import type { TranslationKey } from '@/i18n/types';
 import { formatNumber } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
+import { recordPackInstall } from './installedState';
 
 interface ModpackVersionPickerProps {
     open: boolean;
@@ -124,6 +125,20 @@ const ModpackVersionPicker = ({
                 directory: targetDirectory,
                 filename: resolved.filename,
             });
+
+            // Remember the install so the card keeps its "Installed" state across
+            // reloads. Best-effort: the archive is already on disk.
+            try {
+                await recordPackInstall(uuid, source, project.id, {
+                    filename: resolved.filename,
+                    version_id: version.id,
+                    version_name: version.name,
+                    project_title: project.title,
+                    installed_at: new Date().toISOString(),
+                });
+            } catch {
+                // ignore
+            }
 
             toast.success(t('server.modpack.install_success', { filename: resolved.filename }));
             onInstalled?.(resolved.filename, targetDirectory);
