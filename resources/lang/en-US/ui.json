@@ -1945,7 +1945,7 @@
             "version_type_release": "Release"
         },
         "modpack": {
-            "description": "Browse and install Minecraft modpacks straight from Modrinth. The pack archive is downloaded on the daemon and extracted into your server.",
+            "description": "Browse Minecraft modpacks straight from Modrinth. Installing downloads the pack archive into your server's modpacks folder; it is not extracted or applied automatically yet.",
             "error_install": "Failed to install the modpack.",
             "error_load_more": "Failed to load more modpacks.",
             "error_search": "Failed to search for modpacks.",
