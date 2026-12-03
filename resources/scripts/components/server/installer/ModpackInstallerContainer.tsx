@@ -129,6 +129,10 @@ const ModpackInstallerContainer = () => {
     }, [eggFeatures, knownLoaders]);
 
     const requestId = useRef(0);
+    // How many hits the provider has returned for the current filters. Used as
+    // the next page's offset: results.length can lag behind it once duplicate
+    // hits are dropped, which would re-request (and skip) the wrong window.
+    const fetchedCount = useRef(0);
     useEffect(() => {
         if (!uuid) return;
 
@@ -145,6 +149,7 @@ const ModpackInstallerContainer = () => {
             })
                 .then((data) => {
                     if (id !== requestId.current) return;
+                    fetchedCount.current = data.results.length;
                     setResults(data.results);
                     setHasMore(data.results.length >= PAGE_SIZE);
                 })
@@ -164,6 +169,9 @@ const ModpackInstallerContainer = () => {
 
     const loadMore = useCallback(() => {
         if (!uuid || loadingMore || !hasMore) return;
+        // Tie this page to the search it extends: if the filters change while it
+        // is in flight, its results belong to the old search and are dropped.
+        const id = requestId.current;
         setLoadingMore(true);
         searchMarketplacePacks(uuid, {
             source: 'modrinth',
@@ -171,17 +179,25 @@ const ModpackInstallerContainer = () => {
             loader,
             game_version: gameVersion,
             limit: PAGE_SIZE,
-            offset: results.length,
+            offset: fetchedCount.current,
         })
             .then((data) => {
-                const seen = new Set(results.map((r) => `${r.source}:${r.id}`));
-                const fresh = data.results.filter((r) => !seen.has(`${r.source}:${r.id}`));
-                setResults((prev) => [...prev, ...fresh]);
-                setHasMore(fresh.length >= PAGE_SIZE);
+                if (id !== requestId.current) return;
+                fetchedCount.current += data.results.length;
+                setResults((prev) => {
+                    const seen = new Set(prev.map((r) => `${r.source}:${r.id}`));
+                    return [...prev, ...data.results.filter((r) => !seen.has(`${r.source}:${r.id}`))];
+                });
+                // A full page means the provider may have more, even if some of
+                // its hits were duplicates we already show.
+                setHasMore(data.results.length >= PAGE_SIZE);
             })
-            .catch((err) => toast.error(httpErrorToHuman(err) || t('server.modpack.error_load_more')))
+            .catch((err) => {
+                if (id !== requestId.current) return;
+                toast.error(httpErrorToHuman(err) || t('server.modpack.error_load_more'));
+            })
             .finally(() => setLoadingMore(false));
-    }, [uuid, loadingMore, hasMore, results, query, loader, gameVersion, t]);
+    }, [uuid, loadingMore, hasMore, query, loader, gameVersion, t]);
 
     const onInstalled = useCallback((project: MarketplaceProject) => {
         setInstalled((prev) => new Set(prev).add(`${project.source}:${project.id}`));
